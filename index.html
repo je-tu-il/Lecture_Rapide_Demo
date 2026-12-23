@@ -2,46 +2,258 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lecture Rapide — RSVP</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; max-width: 760px; margin: 40px auto; padding: 20px; text-align: center; }
-    #display { font-size: 3.5rem; font-weight: 800; height: 140px; display: flex; align-items: center; justify-content: center; background: #1e293b; border-radius: 16px; margin: 20px 0; border: 1px solid #334155; }
-    textarea { width: 100%; height: 100px; background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: 10px; }
+    :root { --bg: #0f172a; --panel: #1e293b; --line: #334155; --ink: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --read-bg: #1e293b; --read-ink: #f8fafc; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); margin: 0; min-height: 100vh; }
+
+    /* ===== Écran de préparation ===== */
+    #setup { max-width: 760px; margin: 0 auto; padding: 40px 20px; text-align: center; }
+    h1 { margin: 0 0 6px; }
+    .sub { color: var(--muted); margin: 0 0 24px; }
     .controls { display: flex; gap: 12px; justify-content: center; align-items: center; flex-wrap: wrap; margin: 16px 0; }
-    button { background: #38bdf8; color: #0f172a; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+    .controls label { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+    input[type=range] { accent-color: var(--accent); width: 140px; }
+    input[type=color] { width: 34px; height: 28px; border: 1px solid var(--line); border-radius: 6px; background: none; padding: 1px; cursor: pointer; }
+    button { background: var(--accent); color: #0f172a; border: none; padding: 12px 20px; border-radius: 10px; font-weight: 700; font-size: 1rem; cursor: pointer; }
+    button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); font-weight: 600; padding: 10px 16px; font-size: .9rem; }
+    .dropzone { position: relative; border: 2px dashed var(--line); border-radius: 12px; padding: 4px; transition: border-color .15s, background .15s; }
+    .dropzone.over { border-color: var(--accent); background: rgba(56, 189, 248, .08); }
+    textarea { width: 100%; height: 200px; background: var(--panel); color: var(--ink); border: 0; border-radius: 9px; padding: 12px; font: inherit; resize: vertical; display: block; }
+    .drop-hint { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; color: var(--muted); font-size: .9rem; }
+    .meta { color: var(--muted); font-size: .9rem; margin-top: 6px; }
+    kbd { font: 600 .8em ui-monospace, Consolas, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; }
+
+    /* Voile plein page pendant un glisser-déposer */
+    #dropOverlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(15, 23, 42, .85); border: 4px dashed var(--accent); font-size: 1.6rem; font-weight: 700; z-index: 20; pointer-events: none; }
+    body.dragging #dropOverlay { display: flex; }
+
+    /* ===== Mode lecture : tout le reste disparaît ===== */
+    #reader { display: none; position: fixed; inset: 0; background: var(--read-bg); color: var(--read-ink); z-index: 10; cursor: none; }
+    body.reading #setup { display: none; }
+    body.reading #reader { display: block; }
+    body.reading { overflow: hidden; }
+    #word { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); font-size: clamp(3rem, 10vw, 9rem); font-weight: 700; letter-spacing: .01em; white-space: nowrap; display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; }
+    #word .l { text-align: right; }
+    #word .p { color: var(--accent); }
+    #word .r { text-align: left; }
+    #progress { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); opacity: .6; width: 0; }
+    #status { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: .85rem; opacity: 0; transition: opacity .3s; }
+    #reader.paused #status, #reader.show-hint #status { opacity: .55; }
+    #reader.paused { cursor: default; }
   </style>
 </head>
 <body>
-  <h1>⚡ Lecture Rapide</h1>
-  <p>Espace = Pause/Lecture | Flèches Haut/Bas = Vitesse ±25 MPM</p>
-  <div id="display">Prêt</div>
-  <div class="controls">
-    <label>Vitesse : <strong id="wpmLabel">350</strong> MPM</label>
-    <input type="color" id="bgPick" value="#1e293b" oninput="document.getElementById('display').style.background=this.value">
-    <input type="color" id="txtPick" value="#f8fafc" oninput="document.getElementById('display').style.color=this.value">
-    <button onclick="toggle()">Lecture / Pause</button>
+  <div id="setup">
+    <h1>⚡ Lecture Rapide</h1>
+    <p class="sub">Collez un texte ou glissez-déposez un fichier <strong>.txt</strong>, puis lancez la lecture.</p>
+
+    <div class="dropzone" id="dropzone">
+      <textarea id="txt" spellcheck="false">Colle ton texte ici pour lire ultra rapidement. Utilise la barre espace pour mettre en pause et les flèches pour ajuster la vitesse en direct.</textarea>
+    </div>
+    <div class="drop-hint">
+      <span>📄 Glissez un fichier .txt n'importe où sur la page</span>
+      <span>
+        <button class="ghost" id="btnOpen" type="button">Ouvrir un fichier…</button>
+        <input type="file" id="fileInput" accept=".txt,text/plain" hidden>
+      </span>
+    </div>
+    <p class="meta" id="meta"></p>
+
+    <div class="controls">
+      <label>Vitesse <input type="range" id="wpm" min="100" max="1200" step="25" value="350"> <strong id="wpmLabel">350</strong> MPM</label>
+      <label>Fond <input type="color" id="bgPick" value="#1e293b"></label>
+      <label>Texte <input type="color" id="txtPick" value="#f8fafc"></label>
+      <label><input type="checkbox" id="fsPick" checked> Plein écran</label>
+    </div>
+    <button id="btnStart" type="button">▶ Lancer la lecture</button>
+    <p class="meta"><kbd>Espace</kbd> lecture / pause · <kbd>↑</kbd><kbd>↓</kbd> vitesse ±25 · <kbd>←</kbd><kbd>→</kbd> mot précédent / suivant · <kbd>Échap</kbd> quitter</p>
   </div>
-  <textarea id="txt">Colle ton texte ici pour lire ultra rapidement. Utilise la barre espace pour mettre en pause et les flèches pour ajuster la vitesse en direct.</textarea>
+
+  <div id="reader" aria-live="off">
+    <div id="word"><span class="l"></span><span class="p"></span><span class="r"></span></div>
+    <div id="status"></div>
+    <div id="progress"></div>
+  </div>
+
+  <div id="dropOverlay">Déposez votre fichier .txt</div>
+
   <script>
-    let words = [], idx = 0, wpm = 350, running = false, timer = null;
-    function toggle() {
-      if (running) { running = false; clearInterval(timer); return; }
-      words = document.getElementById('txt').value.trim().split(/\s+/);
-      if (idx >= words.length) idx = 0;
+    const $ = (id) => document.getElementById(id);
+    const txt = $('txt'), reader = $('reader'), status = $('status');
+    let words = [], idx = 0, wpm = 350, running = false, timer = null, hintTimer = null;
+
+    // ---------- Préférences (couleurs, vitesse) ----------
+    function load(k, d) { try { return localStorage.getItem('lr_' + k) ?? d; } catch (e) { return d; } }
+    function save(k, v) { try { localStorage.setItem('lr_' + k, v); } catch (e) {} }
+    function applyColors() {
+      document.documentElement.style.setProperty('--read-bg', $('bgPick').value);
+      document.documentElement.style.setProperty('--read-ink', $('txtPick').value);
+    }
+    $('bgPick').value = load('bg', '#1e293b');
+    $('txtPick').value = load('ink', '#f8fafc');
+    $('fsPick').checked = load('fs', '1') === '1';
+    wpm = +load('wpm', 350);
+    $('wpm').value = wpm; $('wpmLabel').textContent = wpm;
+    applyColors();
+    $('bgPick').addEventListener('input', (e) => { save('bg', e.target.value); applyColors(); });
+    $('txtPick').addEventListener('input', (e) => { save('ink', e.target.value); applyColors(); });
+    $('fsPick').addEventListener('change', (e) => save('fs', e.target.checked ? '1' : '0'));
+    $('wpm').addEventListener('input', (e) => setWpm(+e.target.value));
+
+    function setWpm(v) {
+      wpm = Math.max(100, Math.min(1200, v));
+      $('wpm').value = wpm; $('wpmLabel').textContent = wpm; save('wpm', wpm);
+    }
+
+    // ---------- Texte ----------
+    function updateMeta() {
+      const n = txt.value.trim() ? txt.value.trim().split(/\s+/).length : 0;
+      const min = n / wpm;
+      $('meta').textContent = n ? `${n.toLocaleString('fr-FR')} mots · ≈ ${min < 1 ? Math.round(min * 60) + ' s' : Math.round(min) + ' min'} à ${wpm} MPM` : '';
+    }
+    txt.addEventListener('input', () => { idx = 0; updateMeta(); });
+    $('wpm').addEventListener('input', updateMeta);
+    updateMeta();
+
+    // ---------- Fichiers .txt : glisser-déposer + bouton ----------
+    async function readTextFile(file) {
+      if (!file) return;
+      if (!/\.txt$/i.test(file.name) && file.type && !file.type.startsWith('text/')) {
+        $('meta').textContent = `« ${file.name} » n'est pas un fichier texte (.txt).`;
+        return;
+      }
+      const buf = await file.arrayBuffer();
+      let text = new TextDecoder('utf-8').decode(buf);
+      if (text.includes('�')) text = new TextDecoder('windows-1252').decode(buf); // anciens .txt Windows
+      txt.value = text.replace(/^﻿/, '');
+      idx = 0;
+      updateMeta();
+      $('meta').textContent = `📄 ${file.name} — ` + $('meta').textContent;
+    }
+    $('btnOpen').addEventListener('click', () => $('fileInput').click());
+    $('fileInput').addEventListener('change', (e) => { readTextFile(e.target.files[0]); e.target.value = ''; });
+
+    let dragDepth = 0;
+    const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+    window.addEventListener('dragenter', (e) => { if (!hasFiles(e) || document.body.classList.contains('reading')) return; e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); $('dropzone').classList.add('over'); });
+    window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+    window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); $('dropzone').classList.remove('over'); } });
+    window.addEventListener('drop', (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth = 0; document.body.classList.remove('dragging'); $('dropzone').classList.remove('over');
+      if (!document.body.classList.contains('reading')) readTextFile(e.dataTransfer.files[0]);
+    });
+
+    // ---------- Affichage d'un mot (lettre pivot centrée) ----------
+    function pivotIndex(w) {
+      const n = w.replace(/[^\p{L}\p{N}]/gu, '').length || w.length;
+      return n <= 1 ? 0 : n <= 5 ? 1 : n <= 9 ? 2 : n <= 13 ? 3 : 4;
+    }
+    function show(w) {
+      const chars = [...w];
+      const p = Math.min(pivotIndex(w), chars.length - 1);
+      const [l, pv, r] = $('word').children;
+      l.textContent = chars.slice(0, p).join('');
+      pv.textContent = chars[p] || '';
+      r.textContent = chars.slice(p + 1).join('');
+      $('progress').style.width = (words.length ? (idx / words.length) * 100 : 0) + '%';
+    }
+    function delayFor(w) {
+      let d = 60000 / wpm;
+      if (/[.!?…]["»”)]?$/.test(w)) d *= 2;
+      else if (/[,;:]$/.test(w)) d *= 1.5;
+      if (w.length > 12) d *= 1.3;
+      return d;
+    }
+
+    // ---------- Lecture ----------
+    function tick() {
+      if (idx >= words.length) { finish(); return; }
+      const w = words[idx++];
+      show(w);
+      timer = setTimeout(tick, delayFor(w));
+    }
+    function play() {
       running = true;
-      startLoop();
+      reader.classList.remove('paused');
+      flashHint(`▶ ${wpm} MPM`);
+      clearTimeout(timer);
+      tick();
     }
-    function startLoop() {
-      clearInterval(timer);
-      timer = setInterval(() => {
-        if (idx >= words.length) { running = false; clearInterval(timer); return; }
-        document.getElementById('display').textContent = words[idx++];
-      }, 60000 / wpm);
+    function pause() {
+      running = false;
+      clearTimeout(timer);
+      reader.classList.add('paused');
+      status.innerHTML = `⏸ Pause — <kbd>Espace</kbd> reprendre · <kbd>←</kbd><kbd>→</kbd> naviguer · <kbd>Échap</kbd> quitter · ${wpm} MPM`;
     }
+    function flashHint(t) {
+      status.textContent = t;
+      reader.classList.add('show-hint');
+      clearTimeout(hintTimer);
+      hintTimer = setTimeout(() => reader.classList.remove('show-hint'), 1200);
+    }
+
+    function startReading() {
+      words = txt.value.trim().split(/\s+/).filter(Boolean);
+      if (!words.length) { txt.focus(); return; }
+      if (idx >= words.length) idx = 0;
+      document.body.classList.add('reading');
+      if ($('fsPick').checked && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+      show(words[idx] || '');
+      play();
+    }
+    function exitReading() {
+      running = false;
+      clearTimeout(timer);
+      document.body.classList.remove('reading');
+      reader.classList.remove('paused', 'show-hint');
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }
+    function finish() {
+      running = false;
+      show('✓');
+      $('progress').style.width = '100%';
+      idx = 0;
+      setTimeout(() => { if (!running) exitReading(); }, 1200);
+    }
+    function step(delta) {
+      if (!words.length) return;
+      if (running) pause();
+      idx = Math.max(0, Math.min(words.length - 1, idx - 1 + delta));
+      show(words[idx]);
+      idx++;
+    }
+
+    $('btnStart').addEventListener('click', startReading);
+    reader.addEventListener('click', () => (running ? pause() : play()));
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement && document.body.classList.contains('reading') && $('fsPick').checked) exitReading();
+    });
+
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'Space' && document.activeElement.tagName !== 'TEXTAREA') { e.preventDefault(); toggle(); }
-      if (e.code === 'ArrowUp') { wpm = Math.min(1200, wpm + 25); document.getElementById('wpmLabel').textContent = wpm; if (running) startLoop(); }
-      if (e.code === 'ArrowDown') { wpm = Math.max(100, wpm - 25); document.getElementById('wpmLabel').textContent = wpm; if (running) startLoop(); }
+      const reading = document.body.classList.contains('reading');
+      const typing = document.activeElement === txt;
+      if (e.code === 'Space' && !typing) {
+        e.preventDefault();
+        if (!reading) startReading();
+        else running ? pause() : play();
+      } else if (e.code === 'Escape' && reading) {
+        exitReading();
+      } else if (e.code === 'ArrowUp' && (reading || !typing)) {
+        e.preventDefault(); setWpm(wpm + 25); updateMeta(); if (reading) flashHint(`${wpm} MPM`);
+      } else if (e.code === 'ArrowDown' && (reading || !typing)) {
+        e.preventDefault(); setWpm(wpm - 25); updateMeta(); if (reading) flashHint(`${wpm} MPM`);
+      } else if (reading && e.code === 'ArrowLeft') {
+        e.preventDefault(); step(-1);
+      } else if (reading && e.code === 'ArrowRight') {
+        e.preventDefault(); step(1);
+      }
     });
   </script>
 </body>
